@@ -1,0 +1,309 @@
+# =============================================================================
+# Academic SOC — Stage 1 stack
+# 7 services + 1 one-shot cert generator, all on a single bridge network.
+#
+# Bring-up order is enforced with depends_on conditions so that:
+#   1. wazuh-certs-generator runs once and exits (creates TLS material)
+#   2. indexer -> manager -> dashboard come up in sequence
+#
+# All secrets are injected from the .env file. Nothing is hardcoded here.
+# =============================================================================
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # One-shot: generate the Wazuh TLS certificates, then exit.
+  # Every Wazuh service waits for this to finish successfully.
+  # ---------------------------------------------------------------------------
+  wazuh-certs-generator:
+    image: wazuh/wazuh-certs-generator:0.0.2
+    hostname: wazuh-certs-generator
+    container_name: wazuh-certs-generator
+    restart: "no"
+    logging: *default-logging
+    volumes:
+      - wazuh-certs:/certificates/
+      - ./config/certs.yml:/config/certs.yml
+    entrypoint: sh -c "/entrypoint.sh && chown -R 1000:1000 /certificates && chmod 740 -R /certificates"
+    networks:
+      - soc-network
+
+  # ---------------------------------------------------------------------------
+  # Wazuh Indexer — OpenSearch-based log storage.
+  # ---------------------------------------------------------------------------
+  wazuh-indexer:
+    image: wazuh/wazuh-indexer:4.7.4
+    hostname: wazuh-indexer
+    container_name: wazuh-indexer
+    restart: always
+    logging: *default-logging
+    depends_on:
+      wazuh-certs-generator:
+        condition: service_completed_successfully
+    environment:
+      - "OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g"
+      - "INDEXER_PASSWORD=${INDEXER_PASSWORD}"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "9200:9200"
+    volumes:
+      - wazuh-indexer-data:/var/lib/wazuh-indexer
+      - ./config/wazuh_indexer/wazuh.indexer.yml:/usr/share/wazuh-indexer/opensearch.yml
+      - wazuh-certs:/usr/share/wazuh-indexer/certs/:ro
+    networks:
+      - soc-network
+
+  # ---------------------------------------------------------------------------
+  # Wazuh Manager — the SIEM engine.
+  # Mounts the (placeholder) custom rules + TheHive integration so that
+  # Stage 3 and Stage 4 can drop in content without recreating the container.
+  # ---------------------------------------------------------------------------
+  wazuh-manager:
+    image: wazuh/wazuh-manager:4.7.4
+    hostname: wazuh-manager
+    container_name: wazuh-manager
+    restart: always
+    logging: *default-logging
+    depends_on:
+      wazuh-certs-generator:
+        condition: service_completed_successfully
+      wazuh-indexer:
+        condition: service_started
+    environment:
+      - INDEXER_URL=https://wazuh-indexer:9200
+      - INDEXER_USERNAME=admin
+      - INDEXER_PASSWORD=${INDEXER_PASSWORD}
+      - FILEBEAT_SSL_VERIFICATION_MODE=full
+      - SSL_CERTIFICATE_AUTHORITIES=/etc/ssl/root-ca.pem
+      - SSL_CERTIFICATE=/etc/ssl/filebeat.pem
+      - SSL_KEY=/etc/ssl/filebeat.key
+      - API_USERNAME=wazuh-wui
+      - API_PASSWORD=${API_PASSWORD}
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "1514:1514"
+      - "1515:1515"
+      - "514:514/udp"
+      - "55000:55000"
+    volumes:
+      - wazuh-manager-config:/var/ossec/etc
+      - wazuh-manager-logs:/var/ossec/logs
+      - wazuh-manager-queue:/var/ossec/queue
+      - wazuh-manager-var-multigroups:/var/ossec/var/multigroups
+      - wazuh-manager-integrations:/var/ossec/integrations
+      - wazuh-manager-active-response:/var/ossec/active-response/bin
+      - wazuh-manager-agentless:/var/ossec/agentless
+      - wazuh-manager-wodles:/var/ossec/wodles
+      - filebeat-etc:/etc/filebeat
+      - filebeat-var:/var/lib/filebeat
+      - wazuh-certs:/etc/ssl/:ro
+      # Stage 3 fills this rule file; mount exists now so no restart is needed later.
+      - ./wazuh-rules/custom_soc_rules.xml:/var/ossec/etc/rules/custom_soc_rules.xml
+      # Stage 4 fills this integration; mount exists now so no restart is needed later.
+      - ./integrations/wazuh_thehive.py:/var/ossec/integrations/custom-thehive
+    networks:
+      - soc-network
+
+  # ---------------------------------------------------------------------------
+  # Wazuh Dashboard — the alert UI. Points at the manager API + indexer.
+  # ---------------------------------------------------------------------------
+  wazuh-dashboard:
+    image: wazuh/wazuh-dashboard:4.7.4
+    hostname: wazuh-dashboard
+    container_name: wazuh-dashboard
+    restart: always
+    logging: *default-logging
+    depends_on:
+      wazuh-certs-generator:
+        condition: service_completed_successfully
+      wazuh-indexer:
+        condition: service_started
+      wazuh-manager:
+        condition: service_started
+    environment:
+      - INDEXER_USERNAME=admin
+      - INDEXER_PASSWORD=${INDEXER_PASSWORD}
+      - DASHBOARD_USERNAME=kibanaserver
+      - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD}
+      - API_USERNAME=wazuh-wui
+      - API_PASSWORD=${API_PASSWORD}
+    ports:
+      - "443:5601"
+    volumes:
+      - wazuh-dashboard-config:/usr/share/wazuh-dashboard/data/wazuh/config
+      - wazuh-dashboard-custom:/usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom
+      - wazuh-certs:/usr/share/wazuh-dashboard/certs/:ro
+      - ./config/wazuh_dashboard/opensearch_dashboards.yml:/usr/share/wazuh-dashboard/config/opensearch_dashboards.yml
+      - ./config/wazuh_dashboard/wazuh.yml:/usr/share/wazuh-dashboard/data/wazuh/config/wazuh.yml
+    networks:
+      - soc-network
+
+  # ---------------------------------------------------------------------------
+  # Elasticsearch 7.17 — dedicated backend for Cortex only (internal).
+  # ---------------------------------------------------------------------------
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.17.15
+    hostname: elasticsearch
+    container_name: elasticsearch
+    restart: always
+    logging: *default-logging
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+      - http.host=0.0.0.0
+      - thread_pool.search.queue_size=100000
+      - thread_pool.write.queue_size=10000
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    # No host port published — only Cortex talks to it over the soc-network.
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    networks:
+      - soc-network
+
+  # ---------------------------------------------------------------------------
+  # Cortex — automated analysis engine. Uses elasticsearch as its backend and
+  # mounts the docker socket so it can launch analyzer/responder containers.
+  # ---------------------------------------------------------------------------
+  cortex:
+    image: thehiveproject/cortex:3.1.7
+    hostname: cortex
+    container_name: cortex
+    restart: always
+    logging: *default-logging
+    depends_on:
+      elasticsearch:
+        condition: service_started
+    environment:
+      - job_directory=/tmp/cortex-jobs
+      - CORTEX_SECRET=${CORTEX_SECRET}
+    ports:
+      - "9001:9001"
+    volumes:
+      - ./config/cortex/application.conf:/etc/cortex/application.conf:ro
+      - cortex-jobs:/tmp/cortex-jobs
+      # Lets Cortex spin up analyzer containers on the host's Docker engine.
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - soc-network
+
+  # ---------------------------------------------------------------------------
+  # TheHive — incident management. Local BerkeleyDB + Lucene (no Cassandra).
+  # ---------------------------------------------------------------------------
+  thehive:
+    image: strangebee/thehive:5.2
+    hostname: thehive
+    container_name: thehive
+    restart: always
+    logging: *default-logging
+    depends_on:
+      cortex:
+        condition: service_started
+    command:
+      - --no-config
+      - --config-file
+      - /etc/thehive/application.conf
+    environment:
+      - JVM_OPTS=-Xms1g -Xmx1g
+    ports:
+      - "9000:9000"
+    volumes:
+      - ./config/thehive/application.conf:/etc/thehive/application.conf:ro
+      - thehive-data:/opt/thp/thehive/db
+      - thehive-index:/opt/thp/thehive/index
+      - thehive-attachments:/opt/thp/thehive/files
+    networks:
+      - soc-network
+
+  # ---------------------------------------------------------------------------
+  # Grafana — SOC dashboards. Auto-installs the OpenSearch datasource plugin
+  # and provisions the Wazuh indexer as a datasource on first boot.
+  # ---------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:10.4.2
+    hostname: grafana
+    container_name: grafana
+    restart: always
+    logging: *default-logging
+    depends_on:
+      wazuh-indexer:
+        condition: service_started
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+      - GF_INSTALL_PLUGINS=grafana-opensearch-datasource
+      - INDEXER_PASSWORD=${INDEXER_PASSWORD}
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    networks:
+      - soc-network
+
+# =============================================================================
+# Single shared bridge network. Containers resolve each other by hostname.
+# =============================================================================
+networks:
+  soc-network:
+    name: soc-network
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24
+
+# =============================================================================
+# Named volumes — every stateful service persists across `docker compose down`.
+# =============================================================================
+volumes:
+  # Shared TLS material produced by the cert generator
+  wazuh-certs:
+  # Indexer
+  wazuh-indexer-data:
+  # Manager
+  wazuh-manager-config:
+  wazuh-manager-logs:
+  wazuh-manager-queue:
+  wazuh-manager-var-multigroups:
+  wazuh-manager-integrations:
+  wazuh-manager-active-response:
+  wazuh-manager-agentless:
+  wazuh-manager-wodles:
+  filebeat-etc:
+  filebeat-var:
+  # Dashboard
+  wazuh-dashboard-config:
+  wazuh-dashboard-custom:
+  # Cortex / Elasticsearch
+  elasticsearch-data:
+  cortex-jobs:
+  # TheHive
+  thehive-data:
+  thehive-index:
+  thehive-attachments:
+  # Grafana
+  grafana-data:

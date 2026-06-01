@@ -1,0 +1,27 @@
+<!--
+  =============================================================================
+  Custom SOC detection rules — PLACEHOLDER (filled in Stage 3).
+
+  This file is mounted into the Wazuh Manager at:
+      /var/ossec/etc/rules/custom_soc_rules.xml
+
+  Wazuh requires every rules file to contain a valid <group> element, so an
+  empty (but syntactically valid) ruleset is provided here. Stage 3 will add
+  real rule definitions inside this group. Because the mount already exists,
+  new rules take effect with a manager reload — no container recreation needed.
+
+  Custom rule IDs must be >= 100000 to avoid clashing with Wazuh's built-ins.
+  =============================================================================
+-->
+<group name="custom_soc,local,">
+
+  <!-- Stage 3 will add detection rules here. Example skeleton:
+
+  <rule id="100001" level="10">
+    <if_sid>5716</if_sid>
+    <description>Custom SOC: example placeholder rule.</description>
+  </rule>
+
+  -->
+
+</group>

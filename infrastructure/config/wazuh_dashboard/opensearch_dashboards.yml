@@ -1,0 +1,28 @@
+# =============================================================================
+# Wazuh Dashboard (OpenSearch Dashboards) server configuration.
+# Binds the dashboard to the indexer over TLS and serves HTTPS on 5601
+# (published to host port 443 in docker-compose).
+# =============================================================================
+server.host: 0.0.0.0
+server.port: 5601
+
+# Connection to the Wazuh Indexer
+opensearch.hosts: https://wazuh-indexer:9200
+opensearch.ssl.verificationMode: certificate
+
+# The kibanaserver service account password is injected via env / keystore.
+# Username is fixed; password comes from DASHBOARD_PASSWORD at runtime.
+opensearch.username: kibanaserver
+opensearch.requestHeadersAllowlist: ["securitytenant", "Authorization"]
+
+# ---- Multitenancy -----------------------------------------------------------
+opensearch_security.multitenancy.enabled: false
+opensearch_security.readonly_mode.roles: ["kibana_read_only"]
+
+# ---- Dashboard server TLS (HTTPS) ------------------------------------------
+server.ssl.enabled: true
+server.ssl.key: "/usr/share/wazuh-dashboard/certs/wazuh-dashboard-key.pem"
+server.ssl.certificate: "/usr/share/wazuh-dashboard/certs/wazuh-dashboard.pem"
+opensearch.ssl.certificateAuthorities: ["/usr/share/wazuh-dashboard/certs/root-ca.pem"]
+
+uiSettings.overrides.defaultRoute: /app/wz-home

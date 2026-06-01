@@ -1,0 +1,54 @@
+# =============================================================================
+# Wazuh Indexer (OpenSearch) node configuration.
+# Single-node cluster for the lab. TLS is provided by the certs generator.
+# =============================================================================
+network.host: "0.0.0.0"
+node.name: "wazuh-indexer"
+cluster.initial_master_nodes:
+  - "wazuh-indexer"
+cluster.name: "wazuh-cluster"
+
+node.max_local_storage_nodes: "3"
+path.data: /var/lib/wazuh-indexer
+path.logs: /var/log/wazuh-indexer
+
+# ---- Transport layer TLS ----------------------------------------------------
+plugins.security.ssl.transport.pemcert_filepath: certs/wazuh-indexer.pem
+plugins.security.ssl.transport.pemkey_filepath: certs/wazuh-indexer-key.pem
+plugins.security.ssl.transport.pemtrustedcas_filepath: certs/root-ca.pem
+plugins.security.ssl.transport.enforce_hostname_verification: false
+plugins.security.ssl.transport.resolve_hostname: false
+
+# ---- REST (HTTP) layer TLS --------------------------------------------------
+plugins.security.ssl.http.enabled: true
+plugins.security.ssl.http.pemcert_filepath: certs/wazuh-indexer.pem
+plugins.security.ssl.http.pemkey_filepath: certs/wazuh-indexer-key.pem
+plugins.security.ssl.http.pemtrustedcas_filepath: certs/root-ca.pem
+
+# ---- Security plugin --------------------------------------------------------
+plugins.security.allow_default_init_securityindex: true
+plugins.security.authcz.admin_dn:
+  - "CN=admin,OU=Wazuh,O=Wazuh,L=California,C=US"
+plugins.security.check_snapshot_restore_write_privileges: true
+plugins.security.enable_snapshot_restore_privilege: true
+plugins.security.nodes_dn:
+  - "CN=wazuh-indexer,OU=Wazuh,O=Wazuh,L=California,C=US"
+plugins.security.restapi.roles_enabled:
+  - "all_access"
+  - "security_rest_api_access"
+plugins.security.system_indices.enabled: true
+plugins.security.system_indices.indices:
+  - ".opendistro-alerting-config"
+  - ".opendistro-alerting-alert*"
+  - ".opendistro-anomaly-results*"
+  - ".opendistro-anomaly-detector*"
+  - ".opendistro-anomaly-checkpoints"
+  - ".opendistro-anomaly-detection-state"
+  - ".opendistro-reports-*"
+  - ".opendistro-notifications-*"
+  - ".opendistro-notebooks"
+  - ".opensearch-observability"
+  - ".opendistro-asynchronous-search-response*"
+  - ".replication-metadata-store"
+
+compatibility.override_main_response_version: true

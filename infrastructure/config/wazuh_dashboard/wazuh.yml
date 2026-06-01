@@ -1,0 +1,16 @@
+# =============================================================================
+# Wazuh app configuration — tells the dashboard how to reach the Manager API.
+#
+# This registers the default manager host so the Wazuh app in the dashboard
+# can query alerts, agents and rules through the REST API on port 55000.
+#
+# NOTE: the API password shown here is the wazuh-wui account. In this lab it is
+# pre-seeded from API_PASSWORD; rotate it in production rather than storing it.
+# =============================================================================
+hosts:
+  - default:
+      url: https://wazuh-manager
+      port: 55000
+      username: wazuh-wui
+      password: ChangeMeOnFirstRun
+      run_as: false

@@ -1,0 +1,12 @@
+# Secrets — never commit real credentials
+infrastructure/.env
+
+# Generated TLS material (created by the certs generator inside a named volume,
+# but ignore any local copies just in case)
+infrastructure/config/certs/
+*.pem
+*.key
+
+# OS / editor noise
+.DS_Store
+*.swp

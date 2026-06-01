@@ -1,0 +1,24 @@
+# =============================================================================
+# Wazuh TLS certificate generator configuration.
+#
+# Consumed by the wazuh/wazuh-certs-generator:0.0.2 one-shot container.
+# One node + admin cert is produced per entry, plus a shared root CA, all
+# written into the wazuh-certs volume that the other services mount read-only.
+#
+# `name` MUST match the service hostname so TLS SAN verification succeeds.
+# =============================================================================
+nodes:
+  # Wazuh Indexer (OpenSearch) node certificate
+  indexer:
+    - name: wazuh-indexer
+      ip: wazuh-indexer
+
+  # Wazuh Manager / Filebeat shipper certificate
+  server:
+    - name: wazuh-manager
+      ip: wazuh-manager
+
+  # Wazuh Dashboard certificate
+  dashboard:
+    - name: wazuh-dashboard
+      ip: wazuh-dashboard

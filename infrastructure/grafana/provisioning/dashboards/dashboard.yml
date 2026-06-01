@@ -1,0 +1,22 @@
+# =============================================================================
+# Grafana dashboard provider — auto-loads any dashboard JSON dropped into
+# /etc/grafana/provisioning/dashboards on the container.
+#
+# Stage 5 will add SOC dashboard JSON files next to this provider. The folder
+# is created now so they appear under a "SOC" folder without reconfiguration.
+# =============================================================================
+apiVersion: 1
+
+providers:
+  - name: "SOC Dashboards"
+    orgId: 1
+    folder: "SOC"
+    folderUid: soc
+    type: file
+    disableDeletion: false
+    editable: true
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards
+      foldersFromFilesStructure: true

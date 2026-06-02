@@ -345,6 +345,43 @@ services:
     networks:
       - soc-network
 
+  # ===========================================================================
+  # Stage 2 — Monitored endpoints. Ubuntu hosts running Wazuh agents that
+  # enroll against wazuh.manager and ship auth/syslog/audit/apache logs.
+  # privileged: true is required for auditd and realtime FIM (inotify).
+  # ===========================================================================
+  linux-agent-1:
+    build:
+      context: ./endpoints/linux-agent-1
+    hostname: linux-agent-1
+    container_name: linux-agent-1
+    restart: always
+    logging: *default-logging
+    privileged: true
+    depends_on:
+      wazuh.manager:
+        condition: service_started
+    ports:
+      - "2221:22"
+    networks:
+      - soc-network
+
+  linux-agent-2:
+    build:
+      context: ./endpoints/linux-agent-2
+    hostname: linux-agent-2
+    container_name: linux-agent-2
+    restart: always
+    logging: *default-logging
+    privileged: true
+    depends_on:
+      wazuh.manager:
+        condition: service_started
+    ports:
+      - "2222:22"
+    networks:
+      - soc-network
+
 # =============================================================================
 # Single shared bridge network. Containers resolve each other by hostname.
 # =============================================================================

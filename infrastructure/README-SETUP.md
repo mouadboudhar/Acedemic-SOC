@@ -82,11 +82,29 @@ docker compose up -d
 
 # Watch them come up (indexer first, then manager, then dashboard):
 docker compose ps
-docker compose logs -f wazuh-indexer
+docker compose logs -f wazuh.indexer
 ```
 
 First boot takes several minutes: images pull, the security index initializes,
 and Grafana installs the OpenSearch plugin. Be patient on the first run.
+
+The stack includes three one-shot helper containers that **run once and exit 0**
+— this is expected, not an error:
+
+| Helper                    | Job                                                          |
+| ------------------------- | ----------------------------------------------------------- |
+| `wazuh-certs-generator`   | Generates the TLS certs into the `wazuh-certs` volume.      |
+| `wazuh-security-init`     | Applies the custom `.env` passwords to the indexer security index (the image ships only demo password hashes), so nothing credential-bearing is committed to any config file. |
+| `thehive-init`            | Fixes ownership (uid 1000) of TheHive's data volumes so JanusGraph/BerkeleyDB can start. |
+
+```bash
+docker compose ps -a    # the three helpers should show "Exited (0)"
+```
+
+> **Changing passwords later:** because `wazuh-security-init` seeds the indexer
+> security index on first init, rotating `INDEXER_PASSWORD` / `DASHBOARD_PASSWORD`
+> in `.env` requires re-running the init against a fresh security index — the
+> simplest reset is `docker compose down -v && docker compose up -d`.
 
 ### 2.6 Tear down (data survives) / wipe (data destroyed)
 
@@ -195,12 +213,12 @@ set -a; source .env; set +a
 ## 6. Troubleshooting — the four most common failures
 
 ### 6.1 Wazuh Indexer exits immediately (`max_map_count`)
-**Symptom:** `wazuh-indexer` container restarts in a loop; logs show
+**Symptom:** `wazuh.indexer` container restarts in a loop; logs show
 `max virtual memory areas vm.max_map_count [65530] is too low`.
 **Fix:** you skipped step 2.3.
 ```bash
 sudo sysctl -w vm.max_map_count=262144
-docker compose up -d wazuh-indexer
+docker compose up -d wazuh.indexer
 ```
 
 ### 6.2 Certificate errors on the Dashboard
@@ -210,7 +228,7 @@ docker compose up -d wazuh-indexer
 ```bash
 # Regenerate certs, then recreate the Wazuh services so they re-read them:
 docker compose up wazuh-certs-generator
-docker compose up -d --force-recreate wazuh-indexer wazuh-manager wazuh-dashboard
+docker compose up -d --force-recreate wazuh.indexer wazuh.manager wazuh.dashboard
 ```
 If you wiped volumes, certs live in the `wazuh-certs` volume — re-run the
 generator after `docker compose down -v`.
@@ -234,6 +252,53 @@ sudo ss -ltnp | grep -E ':(443|3000|9000|9001|9200|55000)\b'   # find the offend
 ```
 Stop that process, or remap the host side of the port in `docker-compose.yml`
 (e.g. change `"443:5601"` to `"8443:5601"`), then `docker compose up -d`.
+
+### 6.5 Indexer / Dashboard return `Unauthorized` with the custom password
+**Symptom:** `curl -u admin:$INDEXER_PASSWORD ...` returns `Unauthorized`, or the
+dashboard logs `Unable to retrieve version information from OpenSearch nodes`.
+**Fix:** the `wazuh-security-init` step hasn't applied the custom passwords yet
+(the indexer ships demo hashes). Check it ran:
+```bash
+docker compose logs wazuh-security-init   # expect "applied successfully"
+docker compose up -d wazuh-security-init  # re-run if needed (idempotent)
+```
+
+### 6.6 Manager has no `ossec.conf` / all daemons down
+**Symptom:** `wazuh-control status` shows everything "not running" and the log
+says `Error reading XML file 'etc/ossec.conf'`.
+**Cause:** something made `/var/ossec/etc` non-empty on first boot, so the image
+skipped restoring its default config. Custom rules/integrations must therefore
+be staged via `/wazuh-config-mount/...` (as this compose does), **not** mounted
+directly into `/var/ossec/etc`. If you hit this, reset the manager state:
+```bash
+docker compose rm -sf wazuh.manager
+docker volume rm infrastructure_wazuh-manager-config
+docker compose up -d wazuh.manager
+```
+
+### 6.7 `analysisd` CRITICAL: "Error loading the rules"
+**Symptom:** the manager starts but `wazuh-analysisd` exits with
+`Group without any rule` / `Error loading the rules: custom_soc_rules.xml`.
+**Cause:** a custom rules file with an **empty** `<group>` is invalid. Keep at
+least one `<rule>` (the shipped placeholder is a valid no-op). After editing the
+file, re-stage it (see §7.1).
+
+---
+
+## 7.1 Editing the Stage 3 rules / Stage 4 integration
+
+Both files are staged through the image's `/wazuh-config-mount` directory, which
+is copied into `/var/ossec` on container start. After editing the host file:
+
+```bash
+# NOTE: use --force-recreate, not `restart`. On Docker Desktop/WSL, editing a
+# bind-mounted file invalidates the cached mount, so a plain `restart` fails.
+docker compose up -d --force-recreate wazuh.manager
+```
+
+The files land at their target paths inside the container:
+`/var/ossec/etc/rules/custom_soc_rules.xml` and
+`/var/ossec/integrations/custom-thehive`.
 
 ---
 

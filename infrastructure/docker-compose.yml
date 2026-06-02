@@ -30,17 +30,32 @@ services:
     volumes:
       - wazuh-certs:/certificates/
       - ./config/certs.yml:/config/certs.yml
-    entrypoint: sh -c "/entrypoint.sh && chown -R 1000:1000 /certificates && chmod 740 -R /certificates"
+    # Idempotent: only generate if OUR certs are absent. The guard keys on
+    # wazuh.indexer.pem (a dotted name only this generator produces) — NOT on
+    # root-ca.pem, because the wazuh-indexer image ships its own demo root-ca.pem
+    # that can seed the empty volume first during `up` and would fool the guard.
+    # When generating, we first wipe any image-seeded demo certs so only our
+    # material remains, then widen read perms so BOTH the indexer/dashboard
+    # (uid 1000) and the manager (uid 999) can read this shared read-only volume
+    # (the stock script otherwise locks every file to owner-only).
+    entrypoint: >
+      sh -c "if [ -f /certificates/wazuh.indexer.pem ]; then
+               echo 'Certificates already present in volume — skipping generation.';
+             else
+               rm -rf /wazuh-certificates /certificates/* &&
+               /entrypoint.sh &&
+               chmod -R go+rX /certificates;
+             fi"
     networks:
       - soc-network
 
   # ---------------------------------------------------------------------------
   # Wazuh Indexer — OpenSearch-based log storage.
   # ---------------------------------------------------------------------------
-  wazuh-indexer:
+  wazuh.indexer:
     image: wazuh/wazuh-indexer:4.7.4
-    hostname: wazuh-indexer
-    container_name: wazuh-indexer
+    hostname: wazuh.indexer
+    container_name: wazuh.indexer
     restart: always
     logging: *default-logging
     depends_on:
@@ -66,29 +81,56 @@ services:
       - soc-network
 
   # ---------------------------------------------------------------------------
+  # One-shot: apply the custom indexer/dashboard passwords from .env to the
+  # security index at runtime (the image only ships the demo password hashes).
+  # Keeps all credentials in .env — no hashes committed to any config file.
+  # ---------------------------------------------------------------------------
+  wazuh-security-init:
+    image: wazuh/wazuh-indexer:4.7.4
+    hostname: wazuh-security-init
+    container_name: wazuh-security-init
+    restart: "no"
+    logging: *default-logging
+    depends_on:
+      wazuh.indexer:
+        condition: service_started
+    environment:
+      - INDEXER_PASSWORD=${INDEXER_PASSWORD}
+      - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD}
+    volumes:
+      - wazuh-certs:/certs:ro
+      - ./config/wazuh_indexer/apply-passwords.sh:/apply-passwords.sh:ro
+    entrypoint: ["bash", "/apply-passwords.sh"]
+    networks:
+      - soc-network
+
+  # ---------------------------------------------------------------------------
   # Wazuh Manager — the SIEM engine.
   # Mounts the (placeholder) custom rules + TheHive integration so that
   # Stage 3 and Stage 4 can drop in content without recreating the container.
   # ---------------------------------------------------------------------------
-  wazuh-manager:
+  wazuh.manager:
     image: wazuh/wazuh-manager:4.7.4
-    hostname: wazuh-manager
-    container_name: wazuh-manager
+    hostname: wazuh.manager
+    container_name: wazuh.manager
     restart: always
     logging: *default-logging
     depends_on:
       wazuh-certs-generator:
         condition: service_completed_successfully
-      wazuh-indexer:
+      wazuh.indexer:
         condition: service_started
+      wazuh-security-init:
+        condition: service_completed_successfully
     environment:
-      - INDEXER_URL=https://wazuh-indexer:9200
+      - INDEXER_URL=https://wazuh.indexer:9200
       - INDEXER_USERNAME=admin
       - INDEXER_PASSWORD=${INDEXER_PASSWORD}
       - FILEBEAT_SSL_VERIFICATION_MODE=full
       - SSL_CERTIFICATE_AUTHORITIES=/etc/ssl/root-ca.pem
-      - SSL_CERTIFICATE=/etc/ssl/filebeat.pem
-      - SSL_KEY=/etc/ssl/filebeat.key
+      # Filebeat cert is generated under the server node name (wazuh.manager).
+      - SSL_CERTIFICATE=/etc/ssl/wazuh.manager.pem
+      - SSL_KEY=/etc/ssl/wazuh.manager-key.pem
       - API_USERNAME=wazuh-wui
       - API_PASSWORD=${API_PASSWORD}
     ulimits:
@@ -115,28 +157,39 @@ services:
       - filebeat-etc:/etc/filebeat
       - filebeat-var:/var/lib/filebeat
       - wazuh-certs:/etc/ssl/:ro
-      # Stage 3 fills this rule file; mount exists now so no restart is needed later.
-      - ./wazuh-rules/custom_soc_rules.xml:/var/ossec/etc/rules/custom_soc_rules.xml
-      # Stage 4 fills this integration; mount exists now so no restart is needed later.
-      - ./integrations/wazuh_thehive.py:/var/ossec/integrations/custom-thehive
+      # Custom rules + TheHive integration are staged via the image's
+      # /wazuh-config-mount dir. On boot, 0-wazuh-init restores the default
+      # /var/ossec config from its backup ONLY IF the target dirs are empty,
+      # then copies everything under /wazuh-config-mount into /var/ossec.
+      # Mounting straight into /var/ossec/etc or /var/ossec/integrations would
+      # make those (permanent-data) dirs non-empty on first boot and skip the
+      # restore — leaving the manager with no ossec.conf. Staging here lands the
+      # files at the exact target paths shown, and the config survives.
+      # Stage 3/4: edit the host file, then `docker compose restart wazuh.manager`.
+      #   -> /var/ossec/etc/rules/custom_soc_rules.xml
+      - ./wazuh-rules/custom_soc_rules.xml:/wazuh-config-mount/etc/rules/custom_soc_rules.xml
+      #   -> /var/ossec/integrations/custom-thehive
+      - ./integrations/wazuh_thehive.py:/wazuh-config-mount/integrations/custom-thehive
     networks:
       - soc-network
 
   # ---------------------------------------------------------------------------
   # Wazuh Dashboard — the alert UI. Points at the manager API + indexer.
   # ---------------------------------------------------------------------------
-  wazuh-dashboard:
+  wazuh.dashboard:
     image: wazuh/wazuh-dashboard:4.7.4
-    hostname: wazuh-dashboard
-    container_name: wazuh-dashboard
+    hostname: wazuh.dashboard
+    container_name: wazuh.dashboard
     restart: always
     logging: *default-logging
     depends_on:
       wazuh-certs-generator:
         condition: service_completed_successfully
-      wazuh-indexer:
+      wazuh.indexer:
         condition: service_started
-      wazuh-manager:
+      wazuh-security-init:
+        condition: service_completed_successfully
+      wazuh.manager:
         condition: service_started
     environment:
       - INDEXER_USERNAME=admin
@@ -145,6 +198,10 @@ services:
       - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD}
       - API_USERNAME=wazuh-wui
       - API_PASSWORD=${API_PASSWORD}
+      # Manager API host injected into wazuh.yml at startup (so the API password
+      # comes from .env at runtime, never hardcoded in the committed config).
+      - WAZUH_API_URL=https://wazuh.manager
+      - API_PORT=55000
     ports:
       - "443:5601"
     volumes:
@@ -212,6 +269,25 @@ services:
       - soc-network
 
   # ---------------------------------------------------------------------------
+  # One-shot: fix ownership of TheHive's data volumes. Fresh named volumes are
+  # created as root, but TheHive runs as uid 1000 and must own its BerkeleyDB /
+  # Lucene / attachment dirs or JanusGraph fails to start.
+  # ---------------------------------------------------------------------------
+  thehive-init:
+    image: busybox:1.36
+    hostname: thehive-init
+    container_name: thehive-init
+    restart: "no"
+    logging: *default-logging
+    command: sh -c "chown -R 1000:1000 /db /index /files && echo 'TheHive volume permissions set.'"
+    volumes:
+      - thehive-data:/db
+      - thehive-index:/index
+      - thehive-attachments:/files
+    networks:
+      - soc-network
+
+  # ---------------------------------------------------------------------------
   # TheHive — incident management. Local BerkeleyDB + Lucene (no Cassandra).
   # ---------------------------------------------------------------------------
   thehive:
@@ -223,6 +299,8 @@ services:
     depends_on:
       cortex:
         condition: service_started
+      thehive-init:
+        condition: service_completed_successfully
     command:
       - --no-config
       - --config-file
@@ -250,8 +328,10 @@ services:
     restart: always
     logging: *default-logging
     depends_on:
-      wazuh-indexer:
+      wazuh.indexer:
         condition: service_started
+      wazuh-security-init:
+        condition: service_completed_successfully
     environment:
       - GF_SECURITY_ADMIN_USER=admin
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
@@ -274,7 +354,7 @@ networks:
     driver: bridge
     ipam:
       config:
-        - subnet: 172.20.0.0/24
+        - subnet: 172.25.0.0/24
 
 # =============================================================================
 # Named volumes — every stateful service persists across `docker compose down`.

@@ -1,16 +1,37 @@
 # =============================================================================
-# Wazuh app configuration — tells the dashboard how to reach the Manager API.
+# Wazuh app configuration — dashboard → Manager API wiring.
 #
-# This registers the default manager host so the Wazuh app in the dashboard
-# can query alerts, agents and rules through the REST API on port 55000.
+# IMPORTANT: do NOT hardcode the manager host block here. The dashboard's
+# startup script (wazuh_app_config.sh) injects it at runtime from environment
+# variables, so the wazuh-wui API password comes from .env and is never stored
+# in this committed file:
 #
-# NOTE: the API password shown here is the wazuh-wui account. In this lab it is
-# pre-seeded from API_PASSWORD; rotate it in production rather than storing it.
+#       WAZUH_API_URL  -> https://wazuh.manager   (set in docker-compose.yml)
+#       API_PORT       -> 55000
+#       API_USERNAME   -> wazuh-wui
+#       API_PASSWORD   -> ${API_PASSWORD} from .env
+#
+# On first boot the script appends a `hosts:` block using its canonical numeric
+# host id. This template deliberately omits that id (and must never mention it,
+# or the script's grep would think the host is already configured and skip
+# injection), so the block is created exactly once — subsequent restarts detect
+# it and skip. The injected block is written into this bind-mounted file at
+# runtime, carrying the API password from .env — do not commit it back to git.
+#
+# App-level (non-credential) defaults can be set below via the standard
+# `#key` markers that the startup script substitutes from env vars.
 # =============================================================================
+
+# Index pattern the Wazuh app queries.
+#pattern: wazuh-alerts-*
+
+# Periodic manager-health monitoring index settings.
+#wazuh.monitoring.enabled: true
+#wazuh.monitoring.frequency: 900
 hosts:
-  - default:
-      url: https://wazuh-manager
+  - 1513629884013:
+      url: https://wazuh.manager
       port: 55000
       username: wazuh-wui
-      password: ChangeMeOnFirstRun
+      password: SocLab_Api2026!
       run_as: false

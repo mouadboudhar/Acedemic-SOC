@@ -15,13 +15,18 @@
 -->
 <group name="custom_soc,local,">
 
-  <!-- Stage 3 will add detection rules here. Example skeleton:
+  <!--
+    Minimal no-op rule so wazuh-analysisd accepts this file: an empty <group>
+    (no <rule> element) makes analysisd fail to load with
+    "Group without any rule" and the manager will not start.
 
-  <rule id="100001" level="10">
-    <if_sid>5716</if_sid>
-    <description>Custom SOC: example placeholder rule.</description>
-  </rule>
-
+    level="0" means it never raises an alert, and it only descends from the
+    root rule, so it has no operational effect. Stage 3 replaces it with real
+    detection rules (custom IDs must stay >= 100000).
   -->
+  <rule id="100000" level="0">
+    <if_sid>1</if_sid>
+    <description>Custom SOC rules placeholder (no-op) — replaced in Stage 3.</description>
+  </rule>
 
 </group>

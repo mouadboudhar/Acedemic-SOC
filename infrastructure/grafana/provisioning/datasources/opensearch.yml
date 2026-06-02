@@ -12,7 +12,7 @@ datasources:
   - name: Wazuh-Indexer
     type: grafana-opensearch-datasource
     access: proxy
-    url: https://wazuh-indexer:9200
+    url: https://wazuh.indexer:9200
     # Wazuh alerts land in daily indices named wazuh-alerts-4.x-YYYY.MM.DD
     database: "wazuh-alerts-*"
     basicAuth: true

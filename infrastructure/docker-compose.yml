@@ -262,7 +262,13 @@ services:
       - "9001:9001"
     volumes:
       - ./config/cortex/application.conf:/etc/cortex/application.conf:ro
-      - cortex-jobs:/tmp/cortex-jobs
+      # Job directory MUST be a host bind mount at the SAME path, not a named
+      # volume: Cortex launches each analyzer as a sibling container (via the
+      # docker socket) with `-v /tmp/cortex-jobs/<jobid>:/job`. The host docker
+      # daemon resolves that source path on the host, so Cortex and the analyzer
+      # only share the job input/output if the path is identical on both. With a
+      # named volume the analyzer gets an empty /job and fails reading input.json.
+      - /tmp/cortex-jobs:/tmp/cortex-jobs
       # Lets Cortex spin up analyzer containers on the host's Docker engine.
       - /var/run/docker.sock:/var/run/docker.sock
     networks:
@@ -307,6 +313,9 @@ services:
       - /etc/thehive/application.conf
     environment:
       - JVM_OPTS=-Xms1g -Xmx1g
+      # Cortex org API key for the TheHive<->Cortex connector (see .env). The
+      # application.conf reads it via ${?CORTEX_API_KEY} so it stays out of git.
+      - CORTEX_API_KEY=${CORTEX_API_KEY}
     ports:
       - "9000:9000"
     volumes:

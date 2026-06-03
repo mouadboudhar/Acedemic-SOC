@@ -17,6 +17,11 @@ echo "[entrypoint] Bootstrapping endpoint '${AGENT_NAME}' (manager=${MANAGER})"
 # does not spam "file not found" until the services create them.
 mkdir -p /var/log/audit /var/log/apache2 /run/sshd
 touch /var/log/auth.log /var/log/syslog /var/log/audit/audit.log
+# rsyslog drops privileges to the 'syslog' user ($PrivDropToUser syslog). If we
+# leave these files owned by root (from the touch above), rsyslog cannot write
+# them and auth.log/syslog stay silently empty — which breaks every auth.log
+# based rule (SSH brute force, sudo/privilege escalation, suspicious process).
+chown syslog:adm /var/log/auth.log /var/log/syslog 2>/dev/null || true
 
 # Start system logging FIRST so sshd/sudo/useradd events are captured into
 # /var/log/auth.log and /var/log/syslog (the sources the SOC rules read).

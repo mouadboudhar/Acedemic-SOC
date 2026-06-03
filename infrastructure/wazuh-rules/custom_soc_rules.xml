@@ -1,32 +1,137 @@
 <!--
   =============================================================================
-  Custom SOC detection rules — PLACEHOLDER (filled in Stage 3).
+  Custom SOC detection rules — Stage 3.
 
-  This file is mounted into the Wazuh Manager at:
+  Mounted into the Wazuh Manager at:
       /var/ossec/etc/rules/custom_soc_rules.xml
 
-  Wazuh requires every rules file to contain a valid <group> element, so an
-  empty (but syntactically valid) ruleset is provided here. Stage 3 will add
-  real rule definitions inside this group. Because the mount already exists,
-  new rules take effect with a manager reload — no container recreation needed.
+  Five pedagogical detection rules, one per Stage 6 attack scenario, each
+  mapped to a MITRE ATT&CK technique. Custom rule IDs are >= 100000 to avoid
+  any clash with Wazuh's built-in ruleset. None of the built-in rule files are
+  modified — these rules only *extend* built-ins via <if_sid>/<if_matched_sid>.
 
-  Custom rule IDs must be >= 100000 to avoid clashing with Wazuh's built-ins.
+  Parent (built-in) rules relied upon:
+    5710  sshd: attempt to login using a non-existent user   (-> 100001)
+    5402  Successful sudo to ROOT executed                   (-> 100002)
+    5400  Initial group for sudo messages (decoded_as sudo)  (-> 100003)
+    550   syscheck: integrity checksum changed               (-> 100004)
+    554   syscheck: file added to the system                 (-> 100004)
+    31101 Web server 400 error code                          (-> 100005)
+
+  Detection paths (important for Stage 6 simulation):
+    - 100002 / 100003 detect recon tooling executed *through sudo*, because the
+      agent containers ship /var/log/auth.log (sudo/PAM events) but auditd is
+      not running, so plain command execution is not logged. Running the recon
+      command via sudo is therefore the supported trigger.
+    - 100004 relies on syscheck realtime FIM, which requires the agent to run
+      privileged (inotify). The agents are started with privileged: true.
   =============================================================================
 -->
 <group name="custom_soc,local,">
 
   <!--
-    Minimal no-op rule so wazuh-analysisd accepts this file: an empty <group>
-    (no <rule> element) makes analysisd fail to load with
-    "Group without any rule" and the manager will not start.
-
-    level="0" means it never raises an alert, and it only descends from the
-    root rule, so it has no operational effect. Stage 3 replaces it with real
-    detection rules (custom IDs must stay >= 100000).
+    Minimal no-op rule kept so wazuh-analysisd always has at least one rule in
+    this file even if the others are commented out during debugging. level="0"
+    never raises an alert and it only descends from the root rule (1).
   -->
   <rule id="100000" level="0">
     <if_sid>1</if_sid>
-    <description>Custom SOC rules placeholder (no-op) — replaced in Stage 3.</description>
+    <description>Custom SOC rules placeholder (no-op).</description>
+  </rule>
+
+  <!-- =======================================================================
+       100001 — SSH Brute Force
+       MITRE: T1110.001 (Brute Force: Password Guessing)
+       6+ failed SSH logins from the same source IP within 120 seconds.
+       ======================================================================= -->
+  <rule id="100001" level="12" frequency="6" timeframe="120">
+    <if_matched_sid>5710</if_matched_sid>
+    <same_source_ip />
+    <description>SOC: Force brute SSH detectee depuis une meme adresse IP source.</description>
+    <mitre>
+      <id>T1110.001</id>
+    </mitre>
+    <group>soc_pedagogique,brute_force,credential_access,authentication_failures,</group>
+    <info type="text">Detecte une attaque par force brute SSH : au moins 6 tentatives de connexion echouees provenant d'une meme adresse IP source en moins de 120 secondes. Indique une tentative de devinette de mot de passe (password guessing).</info>
+  </rule>
+
+  <!-- =======================================================================
+       100002 — Privilege Escalation
+       MITRE: T1548 (Abuse Elevation Control Mechanism)
+       sudo -l  OR  sudo cat /etc/passwd  executed (via sudo, non-root user).
+       Parent 5402 = "Successful sudo to ROOT executed".
+       ======================================================================= -->
+  <rule id="100002" level="12">
+    <if_sid>5402</if_sid>
+    <match>COMMAND=list|/etc/passwd</match>
+    <description>SOC: Tentative d'elevation de privileges (sudo -l ou sudo cat /etc/passwd).</description>
+    <mitre>
+      <id>T1548</id>
+    </mitre>
+    <group>soc_pedagogique,privilege_escalation,privilege_abuse,</group>
+    <info type="text">Detecte un abus du mecanisme d'elevation de privileges : un utilisateur non root utilise sudo pour enumerer ses droits ('sudo -l') ou pour lire le fichier des comptes ('sudo cat /etc/passwd'), comportement typique de la reconnaissance precedant une elevation de privileges.</info>
+  </rule>
+
+  <!-- =======================================================================
+       100003 — Suspicious Process (network recon tooling)
+       MITRE: T1046 (Network Service Discovery)
+       nmap OR netcat (nc -) executed via sudo by a non-root user.
+       Parent 5400 = initial group for sudo messages (decoded_as sudo).
+       ======================================================================= -->
+  <rule id="100003" level="9">
+    <if_sid>5400</if_sid>
+    <match>nmap|nc -</match>
+    <description>SOC: Processus suspect - outil de decouverte reseau (nmap ou netcat) execute.</description>
+    <mitre>
+      <id>T1046</id>
+    </mitre>
+    <group>soc_pedagogique,suspicious_process,network_discovery,recon,</group>
+    <info type="text">Detecte l'execution d'un outil de decouverte de services reseau (nmap ou netcat 'nc -') via sudo par un utilisateur non root. Correspond a une phase de scan / reconnaissance du reseau interne.</info>
+  </rule>
+
+  <!-- =======================================================================
+       100004 — File Integrity Violation (FIM)
+       MITRE: T1098 (Account Manipulation)
+       syscheck alert on /etc/passwd, /etc/hosts or /etc/sudoers.
+       Parents 550 (integrity changed) / 554 (file added).
+       ======================================================================= -->
+  <rule id="100004" level="15">
+    <if_sid>550,554</if_sid>
+    <field name="file">/etc/passwd|/etc/hosts|/etc/sudoers</field>
+    <description>SOC: Violation d'integrite sur un fichier systeme sensible (/etc/passwd, /etc/hosts, /etc/sudoers).</description>
+    <mitre>
+      <id>T1098</id>
+    </mitre>
+    <group>soc_pedagogique,file_integrity,account_manipulation,fim,</group>
+    <info type="text">Detecte une modification ou un ajout sur un fichier systeme sensible (/etc/passwd, /etc/hosts ou /etc/sudoers) signale par le module de surveillance d'integrite des fichiers (FIM / syscheck). Peut indiquer une manipulation de comptes ou une tentative de persistance.</info>
+  </rule>
+
+  <!-- =======================================================================
+       100005 — Web Error Flood
+       MITRE: T1595 (Active Scanning)
+       Many HTTP 4xx errors from the same source IP within 60 seconds.
+       Parent 31101 = web server 400 error code.
+
+       NOTE on the threshold (frequency="13"):
+       Wazuh ships a built-in rule 31151 ("Multiple web server 400 error codes
+       from same source IP", also T1595, frequency="14") that correlates on the
+       SAME parent rule 31101. When 31151 fires at 14 events it FLUSHES the
+       shared per-SID match buffer for 31101, so any custom rule whose
+       frequency is >= 14 can never accumulate enough events to fire. We
+       therefore set frequency="13" — the highest value that reliably fires
+       just BEFORE the built-in flush — to detect the same active-scanning
+       behaviour ("13+ web errors from one IP in 60s"). The built-in 31151
+       remains as a second, complementary signal for heavier floods.
+       ======================================================================= -->
+  <rule id="100005" level="8" frequency="13" timeframe="60">
+    <if_matched_sid>31101</if_matched_sid>
+    <same_source_ip />
+    <description>SOC: Flood d'erreurs web 4xx/5xx depuis une meme adresse IP source (scan actif).</description>
+    <mitre>
+      <id>T1595</id>
+    </mitre>
+    <group>soc_pedagogique,web_scan,active_scanning,recon,</group>
+    <info type="text">Detecte un balayage actif (active scanning) d'un serveur web : au moins 13 reponses d'erreur HTTP 4xx generees depuis une meme adresse IP source en moins de 60 secondes, typique d'un scan de vulnerabilites ou d'une enumeration de ressources web. (Seuil fixe a 13 : la regle native 31151 de Wazuh purge le compteur a 14 evenements.)</info>
   </rule>
 
 </group>

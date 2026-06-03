@@ -39,8 +39,14 @@ service auditd start 2>/dev/null || auditd 2>/dev/null \
   || echo "[entrypoint] auditd could not start (continuing)."
 
 # 4. Start apache2.
+#    /etc/apache2/envvars references variables with no default, so sourcing it
+#    under `set -u` aborts the whole entrypoint (a bare `|| true` cannot rescue
+#    an unbound-variable error raised during a dot-source). Drop nounset for the
+#    apache block only, then restore it.
+set +u
 . /etc/apache2/envvars 2>/dev/null || true
 apache2ctl start 2>/dev/null || service apache2 start 2>/dev/null || true
+set -u
 echo "[entrypoint] apache2 started."
 
 # 5. Set the root password for the brute-force simulation.

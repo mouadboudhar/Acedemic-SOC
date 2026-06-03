@@ -25,4 +25,7 @@ server.ssl.key: "/usr/share/wazuh-dashboard/certs/wazuh.dashboard-key.pem"
 server.ssl.certificate: "/usr/share/wazuh-dashboard/certs/wazuh.dashboard.pem"
 opensearch.ssl.certificateAuthorities: ["/usr/share/wazuh-dashboard/certs/root-ca.pem"]
 
-uiSettings.overrides.defaultRoute: /app/wz-home
+# Wazuh 4.7.x registers a single frontend app with id "wazuh"
+# (the "wz-home" app id only exists in Wazuh 4.8+). Pointing the default
+# route at /app/wz-home here yields "Application Not Found" after login.
+uiSettings.overrides.defaultRoute: /app/wazuh

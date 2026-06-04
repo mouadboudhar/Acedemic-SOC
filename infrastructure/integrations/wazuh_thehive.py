@@ -17,8 +17,9 @@
 #   - Standard library only (no `requests`) so no pip install is needed inside
 #     the manager container.
 #   - Only alerts with rule.level >= MIN_LEVEL become cases. The <integration>
-#     block already scopes delivery to the `soc_pedagogique` group; this second
-#     check keeps the "high severity" rule explicit and unit-testable.
+#     block already scopes delivery to the `soc_pedagogique` group (our five
+#     Stage 3 SOC rules), so MIN_LEVEL is just a floor — set to 7 so every SOC
+#     scenario (levels 8..15) opens a case for the Stage 7 demo.
 #   - Everything is logged to /var/ossec/logs/integrations.log for debugging.
 # =============================================================================
 import sys
@@ -32,7 +33,7 @@ APIKEY_INDEX = 2
 HOOK_INDEX = 3
 
 LOG_FILE = "/var/ossec/logs/integrations.log"
-MIN_LEVEL = 12            # only high-severity alerts are promoted to a case
+MIN_LEVEL = 7             # floor for the soc_pedagogique group: all 5 SOC rules
 HTTP_TIMEOUT = 10         # seconds
 
 

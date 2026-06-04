@@ -1,15 +1,21 @@
 # =============================================================================
-# Grafana datasource provisioning — Wazuh Indexer (OpenSearch) as a source.
+# Grafana datasource provisioning — Wazuh Indexer (OpenSearch).
 #
 # Requires the grafana-opensearch-datasource plugin, installed at startup via
 # GF_INSTALL_PLUGINS in docker-compose. Grafana reads the indexer over TLS
 # using the same admin credentials (INDEXER_PASSWORD env var) injected into
 # the Grafana container.
+#
+# Two datasources share the same indexer but target different index patterns:
+#   - Wazuh-Indexer    -> wazuh-alerts-*      (security alerts; SOC panels)
+#   - Wazuh-Monitoring -> wazuh-monitoring-*  (agent connection status)
+# Fixed UIDs let the provisioned SOC dashboard reference them reliably.
 # =============================================================================
 apiVersion: 1
 
 datasources:
   - name: Wazuh-Indexer
+    uid: wazuh-alerts
     type: grafana-opensearch-datasource
     access: proxy
     url: https://wazuh.indexer:9200
@@ -28,4 +34,25 @@ datasources:
       maxConcurrentShardRequests: 5
     secureJsonData:
       # Pulled from the INDEXER_PASSWORD environment variable in the container.
+      basicAuthPassword: ${INDEXER_PASSWORD}
+
+  - name: Wazuh-Monitoring
+    uid: wazuh-monitoring
+    type: grafana-opensearch-datasource
+    access: proxy
+    url: https://wazuh.indexer:9200
+    # Agent connection-status snapshots: wazuh-monitoring-YYYY.WWw
+    database: "wazuh-monitoring-*"
+    basicAuth: true
+    basicAuthUser: admin
+    isDefault: false
+    editable: true
+    jsonData:
+      flavor: opensearch
+      version: "2.10.0"
+      timeField: "timestamp"
+      tlsSkipVerify: true
+      pplEnabled: true
+      maxConcurrentShardRequests: 5
+    secureJsonData:
       basicAuthPassword: ${INDEXER_PASSWORD}

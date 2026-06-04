@@ -1,0 +1,319 @@
+{
+  "uid": "soc-overview",
+  "title": "SOC — Vue d'ensemble temps réel",
+  "tags": ["soc", "wazuh", "security"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "30s",
+  "time": { "from": "now-24h", "to": "now" },
+  "timepicker": {
+    "refresh_intervals": ["10s", "30s", "1m", "5m", "15m", "1h"]
+  },
+  "annotations": { "list": [] },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Alertes totales (plage)",
+      "gridPos": { "h": 4, "w": 8, "x": 0, "y": 0 },
+      "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-alerts" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-alerts" },
+          "query": "",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [
+            { "id": "2", "type": "date_histogram", "field": "timestamp", "settings": { "interval": "auto", "min_doc_count": "0" } }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": { "calcs": ["sum"], "fields": "", "values": false },
+        "colorMode": "background", "graphMode": "area", "justifyMode": "auto", "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "fixed", "fixedColor": "blue" },
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Alertes critiques (niveau ≥ 12)",
+      "gridPos": { "h": 4, "w": 8, "x": 8, "y": 0 },
+      "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-alerts" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-alerts" },
+          "query": "rule.level:>=12",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [
+            { "id": "2", "type": "date_histogram", "field": "timestamp", "settings": { "interval": "auto", "min_doc_count": "0" } }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": { "calcs": ["sum"], "fields": "", "values": false },
+        "colorMode": "background", "graphMode": "area", "justifyMode": "auto", "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": { "mode": "absolute", "steps": [
+            { "color": "green", "value": null },
+            { "color": "red", "value": 1 }
+          ] },
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Agents actifs",
+      "gridPos": { "h": 4, "w": 8, "x": 16, "y": 0 },
+      "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-monitoring" },
+      "timeFrom": "30m",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-monitoring" },
+          "query": "status:active",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [{ "id": "1", "type": "cardinality", "field": "id" }],
+          "bucketAggs": [
+            { "id": "2", "type": "date_histogram", "field": "timestamp", "settings": { "interval": "auto", "min_doc_count": "0" } }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "background", "graphMode": "none", "justifyMode": "auto", "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": { "color": { "mode": "fixed", "fixedColor": "green" }, "unit": "short" },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Volume d'alertes dans le temps",
+      "gridPos": { "h": 8, "w": 16, "x": 0, "y": 4 },
+      "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-alerts" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-alerts" },
+          "query": "",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "alias": "Alertes",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [
+            { "id": "2", "type": "date_histogram", "field": "timestamp", "settings": { "interval": "auto", "min_doc_count": "0" } }
+          ]
+        }
+      ],
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": false },
+        "tooltip": { "mode": "single", "sort": "none" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "drawStyle": "bars", "fillOpacity": 70, "lineWidth": 1, "barAlignment": 0,
+            "axisPlacement": "auto", "scaleDistribution": { "type": "linear" }, "stacking": { "mode": "none", "group": "A" }
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "type": "piechart",
+      "title": "État des agents",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 4 },
+      "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-monitoring" },
+      "timeFrom": "30m",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-monitoring" },
+          "query": "",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [{ "id": "1", "type": "cardinality", "field": "id" }],
+          "bucketAggs": [
+            { "id": "2", "type": "terms", "field": "status", "settings": { "size": "10", "order": "desc", "orderBy": "_count", "min_doc_count": "1" } }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": true },
+        "pieType": "donut",
+        "legend": { "displayMode": "list", "placement": "right", "values": ["value"], "showLegend": true },
+        "tooltip": { "mode": "single", "sort": "none" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "mappings": [],
+          "overrides": []
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "active" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] },
+          { "matcher": { "id": "byName", "options": "disconnected" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Top des règles déclenchées",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 12 },
+      "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-alerts" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-alerts" },
+          "query": "",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [
+            { "id": "2", "type": "terms", "field": "rule.description", "settings": { "size": "10", "order": "desc", "orderBy": "_count", "min_doc_count": "1" } }
+          ]
+        }
+      ],
+      "options": { "showHeader": true, "cellHeight": "sm", "footer": { "show": false } },
+      "fieldConfig": {
+        "defaults": { "custom": { "align": "auto", "filterable": true } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Count" },
+            "properties": [
+              { "id": "custom.cellOptions", "value": { "type": "gauge", "mode": "gradient" } },
+              { "id": "custom.width", "value": 140 },
+              { "id": "color", "value": { "mode": "continuous-BlPu" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "rule.description" },
+            "properties": [ { "id": "displayName", "value": "Règle" } ]
+          }
+        ]
+      },
+      "transformations": [
+        { "id": "organize", "options": { "renameByName": { "rule.description": "Règle", "Count": "Count" } } }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "piechart",
+      "title": "Alertes par tactique MITRE ATT&CK",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 12 },
+      "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-alerts" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-alerts" },
+          "query": "",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [{ "id": "1", "type": "count" }],
+          "bucketAggs": [
+            { "id": "2", "type": "terms", "field": "rule.mitre.tactic", "settings": { "size": "15", "order": "desc", "orderBy": "_count", "min_doc_count": "1" } }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": true },
+        "pieType": "pie",
+        "legend": { "displayMode": "table", "placement": "right", "values": ["value", "percent"], "showLegend": true },
+        "tooltip": { "mode": "single", "sort": "desc" }
+      },
+      "fieldConfig": {
+        "defaults": { "color": { "mode": "palette-classic" }, "mappings": [] },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Flux des alertes critiques (niveau ≥ 12)",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 21 },
+      "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-alerts" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "grafana-opensearch-datasource", "uid": "wazuh-alerts" },
+          "query": "rule.level:>=12",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [{ "id": "1", "type": "raw_data", "settings": { "size": "100" } }],
+          "bucketAggs": []
+        }
+      ],
+      "options": { "showHeader": true, "cellHeight": "sm", "footer": { "show": false } },
+      "fieldConfig": {
+        "defaults": { "custom": { "align": "auto", "filterable": true } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Niveau" },
+            "properties": [
+              { "id": "custom.width", "value": 80 },
+              { "id": "custom.cellOptions", "value": { "type": "color-background", "mode": "gradient" } },
+              { "id": "thresholds", "value": { "mode": "absolute", "steps": [
+                { "color": "yellow", "value": null },
+                { "color": "orange", "value": 12 },
+                { "color": "red", "value": 15 }
+              ] } }
+            ]
+          },
+          { "matcher": { "id": "byName", "options": "Horodatage" }, "properties": [ { "id": "custom.width", "value": 200 } ] }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": ["timestamp", "agent.name", "rule.level", "rule.description", "rule.mitre.tactic", "data.srcip"]
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "indexByName": {
+              "timestamp": 0, "agent.name": 1, "rule.level": 2,
+              "rule.description": 3, "rule.mitre.tactic": 4, "data.srcip": 5
+            },
+            "renameByName": {
+              "timestamp": "Horodatage", "agent.name": "Agent", "rule.level": "Niveau",
+              "rule.description": "Règle", "rule.mitre.tactic": "Tactique MITRE", "data.srcip": "IP source"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
